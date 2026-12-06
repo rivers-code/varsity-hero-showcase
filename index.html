@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Varsity Hero</title>
+<style>
+ :root{color-scheme:light dark;--red:#c8432e;--ink:#14171c;--bg:#f7f5f2;--card:#fff;--mut:#5d6470}
+ @media (prefers-color-scheme:dark){:root{--ink:#eef0f3;--bg:#121418;--card:#1b1e24;--mut:#a3a9b3}}
+ *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding:24px}
+ main{width:100%;max-width:400px;background:var(--card);border-radius:14px;padding:32px;box-shadow:0 10px 40px rgb(0 0 0/.08);border-top:6px solid var(--red)}
+ h1{margin:0 0 4px;font-size:28px;letter-spacing:-.01em}p{margin:0 0 20px;color:var(--mut)}
+ label{display:block;font-weight:600;margin-bottom:6px}
+ input{width:100%;font:inherit;padding:12px 14px;border:1px solid #c9ced6;border-radius:8px;background:transparent;color:inherit}
+ input:focus-visible{outline:3px solid var(--red);outline-offset:1px}
+ button{margin-top:16px;width:100%;font:inherit;font-weight:700;padding:12px;border:0;border-radius:8px;background:var(--red);color:#fff;cursor:pointer}
+ button[disabled]{opacity:.6;cursor:wait}
+ .err{color:#b42318;margin:12px 0 0;min-height:1.5em}
+</style></head>
+<body><main>
+ <h1>Varsity Hero</h1>
+ <p>This page is private. Enter the password to open it.</p>
+ <form id="f" autocomplete="off">
+  <label for="pw">Password</label>
+  <input id="pw" type="password" autocomplete="current-password" required autofocus>
+  <button id="go" type="submit">Open</button>
+  <p class="err" id="err" role="alert"></p>
+ </form>
+</main>
+<script>
+(async()=>{
+ const err=document.getElementById('err'),go=document.getElementById('go'),pw=document.getElementById('pw');
+ if(!('serviceWorker' in navigator)||!crypto.subtle){err.textContent='This browser cannot open the page. Try a current version of Chrome, Safari, Edge or Firefox.';go.disabled=true;return}
+ let reg;try{reg=await navigator.serviceWorker.register('sw.js',{scope:'./'})}catch(x){err.textContent='This browser blocked the page’s unlocker ('+x.message+'). Try Chrome, Safari, Edge or Firefox, outside private browsing.';go.disabled=true;return}
+ const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+ const lock=await (await fetch('lock.json',{cache:'no-cache'})).json();
+ const idb=()=>new Promise((res,rej)=>{const r=indexedDB.open('vh-lock',1);r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+ const put=async v=>{const db=await idb();await new Promise((res,rej)=>{const t=db.transaction('k','readwrite');v?t.objectStore('k').put(v,'key'):t.objectStore('k').delete('key');t.oncomplete=res;t.onerror=()=>rej(t.error)})};
+ const get=async()=>{const db=await idb();return new Promise(res=>{const q=db.transaction('k').objectStore('k').get('key');q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)})};
+ const chk=b64(lock.check);
+ const ok=async k=>{try{await crypto.subtle.decrypt({name:'AES-GCM',iv:chk.slice(0,12)},k,chk.slice(12));return true}catch(e){return false}};
+ const open=async()=>{await navigator.serviceWorker.ready;location.replace('app.html'+location.hash)};
+ const saved=await get();
+ if(saved&&await ok(saved))return open();
+ if(saved){await put(null);reg.active&&reg.active.postMessage('reset')}
+ document.getElementById('f').onsubmit=async e=>{
+  e.preventDefault();err.textContent='';go.disabled=true;go.textContent='Opening…';
+  try{
+   const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw.value),'PBKDF2',false,['deriveKey']);
+   const k=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b64(lock.salt),iterations:lock.iter,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
+   if(!await ok(k)){err.textContent='That password is not right.';go.disabled=false;go.textContent='Open';pw.select();return}
+   await put(k);(await navigator.serviceWorker.ready).active.postMessage('reset');open();
+  }catch(x){err.textContent='Something went wrong: '+x.message;go.disabled=false;go.textContent='Open'}
+ };
+})();
+</script>
+</body></html>
